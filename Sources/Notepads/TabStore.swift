@@ -29,6 +29,9 @@ struct TabDocument: Identifiable, Equatable {
 
     var isModified: Bool { dirty || (!isRich && text != savedText) }
 
+    /// Worth bringing back next launch: unsaved edits, or an untitled tab with something in it.
+    var hasUnsavedWork: Bool { isModified || (fileURL == nil && !text.isEmpty) }
+
     var title: String {
         if let fileURL { return fileURL.lastPathComponent }
         return untitledNumber <= 1 ? "Untitled" : "Untitled \(untitledNumber)"
@@ -545,8 +548,9 @@ final class TabStore: ObservableObject {
     }
 
     func saveSession() {
+        // Only unsaved work is remembered; saved files and blank tabs don't come back next launch.
         let session = Session(
-            tabs: tabs.map { (tab: TabDocument) -> SessionTab in
+            tabs: tabs.filter(\.hasUnsavedWork).map { (tab: TabDocument) -> SessionTab in
                 var saved = SessionTab(
                     id: tab.id,
                     text: nil,

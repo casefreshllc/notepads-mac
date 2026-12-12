@@ -22,14 +22,17 @@ To update, download the latest version again and replace the old app. Your tabs 
 
 ## How tabs are kept
 
-- **Quitting or closing the window never asks to save.** Every tab, including unsaved text and
-  untitled tabs, comes back exactly as it was next time you open the app.
+- **Quitting or closing the window never asks to save.** Any tab with unsaved changes (an edited
+  file you didn't save, or an untitled tab with text in it) comes back exactly as it was next time
+  you open the app.
+- **Everything else starts fresh.** If you saved your work before quitting, the app opens to a
+  blank page next time instead of reopening your files.
 - **Closing a tab on purpose** (⌘W, its ✕, or right-click → Close Tab) removes it for good.
   If it has unsaved changes you'll be asked Save / Don't Save / Cancel first.
-- A dot on a tab means unsaved changes. Tabs for files on disk reload the latest version from
-  disk when you reopen the app, unless you had unsaved edits.
-- Session data lives in `~/Library/Application Support/NotepadsMac/session.json`
-  (saved within half a second of every change).
+- A dot on a tab means unsaved changes. If a file changed on disk while its unsaved tab was waiting,
+  your unsaved version is kept.
+- Unsaved work is stored in `~/Library/Application Support/NotepadsMac/session.json`
+  (updated within half a second of every change, so even a crash loses almost nothing).
 
 ## Shortcuts
 
