@@ -84,7 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let manager = NSFontManager.shared
         if store.selectedTab?.isRich == true {
             manager.target = nil
-            manager.action = Selector(("changeFont:"))
+            manager.action = #selector(NSTextView.changeFont(_:))
         } else {
             manager.target = self
             manager.action = #selector(changeEditorFont(_:))
