@@ -204,7 +204,13 @@ final class TabStore: ObservableObject {
 
     /// Closing a tab on purpose: asks to save if there are unsaved changes, then removes it for good.
     func closeTab(_ id: UUID) {
-        guard let tab = tab(id), confirmClose(tab), let i = index(of: id) else { return }
+        guard let tab = tab(id), confirmClose(tab) else { return }
+        discardTab(id)
+    }
+
+    /// Removes a tab without asking anything.
+    private func discardTab(_ id: UUID) {
+        guard let i = index(of: id) else { return }
         tabs.remove(at: i)
         editors.remove(id)
         if tabs.isEmpty {
@@ -454,11 +460,27 @@ final class TabStore: ObservableObject {
         }
         guard panel.runModal() == .OK, let url = panel.url else { return false }
 
+        // The chosen file may already be open in another tab (e.g. two tabs both saved as
+        // "Untitled.txt"). Two tabs on one file would overwrite each other, so the other one goes.
+        let target = url.standardizedFileURL
+        let otherTab = tabs.first { $0.id != id && $0.fileURL?.standardizedFileURL == target }
+        if let otherTab, otherTab.isModified {
+            let alert = NSAlert()
+            alert.messageText = "“\(otherTab.title)” is open in another tab with unsaved changes."
+            alert.informativeText = "If you replace it, that tab will close and its unsaved changes will be lost."
+            alert.addButton(withTitle: "Replace")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        }
+
         if !url.isRTF && self.tab(id)?.isRich == true && needsRichText(id) {
             makePlain(id) // asks first; the file is plain text, so formatting can't be kept
             if self.tab(id)?.isRich == true { return false }
         }
-        return write(id, to: url, asRTF: url.isRTF)
+        guard write(id, to: url, asRTF: url.isRTF) else { return false }
+        if let otherTab { discardTab(otherTab.id) }
+        selectedID = id
+        return true
     }
 
     private func write(_ id: UUID, to url: URL, asRTF: Bool) -> Bool {
