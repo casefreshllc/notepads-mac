@@ -90,6 +90,8 @@ final class TabStore: ObservableObject {
     }
 
     static let defaultFontSize: CGFloat = 14
+    /// Used in rich text in place of SF Mono (which can't be stored in .rtf files).
+    static let richFallbackFontName = "Menlo-Regular"
 
     /// The font plain-text tabs are shown in (and the starting font when a tab becomes rich).
     var editorFont: NSFont {
@@ -100,9 +102,36 @@ final class TabStore: ObservableObject {
     /// The tab currently being dragged in the tab bar.
     var draggingID: UUID?
 
+    // MARK: Dialogs (replaceable so automated tests can answer them)
+
+    /// Shows an alert and returns which button was pressed (0 = the first button).
+    var askUser: (_ message: String, _ detail: String, _ buttons: [String]) -> Int
+    /// Shows a Save panel and returns the chosen location, or nil if cancelled.
+    var chooseSaveLocation: (_ suggestedName: String, _ directory: URL?, _ rtf: Bool) -> URL?
+
+    /// Lets tests keep their session file somewhere temporary.
+    static var sessionDirectoryOverride: URL?
+
     private var cancellables = Set<AnyCancellable>()
 
     init() {
+        askUser = { message, detail, buttons in
+            let alert = NSAlert()
+            alert.messageText = message
+            alert.informativeText = detail
+            for title in buttons { alert.addButton(withTitle: title) }
+            return alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        }
+        chooseSaveLocation = { suggestedName, directory, rtf in
+            let panel = NSSavePanel()
+            panel.canCreateDirectories = true
+            panel.isExtensionHidden = false
+            if rtf { panel.allowedContentTypes = [.rtf] }
+            panel.nameFieldStringValue = suggestedName
+            if let directory { panel.directoryURL = directory }
+            return panel.runModal() == .OK ? panel.url : nil
+        }
+
         let savedSize = UserDefaults.standard.double(forKey: "fontSize")
         fontSize = savedSize > 0 ? CGFloat(savedSize) : Self.defaultFontSize
         fontName = UserDefaults.standard.string(forKey: "fontName")
@@ -235,15 +264,11 @@ final class TabStore: ObservableObject {
     private func confirmClose(_ tab: TabDocument) -> Bool {
         guard tab.isModified else { return true }
         selectedID = tab.id
-        let alert = NSAlert()
-        alert.messageText = "Do you want to save the changes made to “\(tab.title)”?"
-        alert.informativeText = "Your changes will be lost if you don't save them."
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Don't Save")
-        alert.addButton(withTitle: "Cancel")
-        switch alert.runModal() {
-        case .alertFirstButtonReturn: return save(tab.id)
-        case .alertSecondButtonReturn: return true
+        switch askUser("Do you want to save the changes made to “\(tab.title)”?",
+                       "Your changes will be lost if you don't save them.",
+                       ["Save", "Don't Save", "Cancel"]) {
+        case 0: return save(tab.id)
+        case 1: return true
         default: return false
         }
     }
@@ -254,7 +279,9 @@ final class TabStore: ObservableObject {
     func makeRich(_ id: UUID) {
         guard let i = index(of: id), !tabs[i].isRich else { return }
         tabs[i].isRich = true
-        tabs[i].baseFontName = fontName
+        // SF Mono is a hidden system font that .rtf files can't name, so rich text uses Menlo instead.
+        let named = fontName.flatMap { NSFont(name: $0, size: fontSize) }
+        tabs[i].baseFontName = named?.fontName ?? Self.richFallbackFontName
         tabs[i].baseFontSize = fontSize
         editors.setMode(for: id, rich: true)
     }
@@ -264,12 +291,9 @@ final class TabStore: ObservableObject {
         guard let tab = tab(id), tab.isRich else { return }
         let formatted = needsRichText(id)
         if formatted && confirm {
-            let alert = NSAlert()
-            alert.messageText = "Convert “\(tab.title)” to plain text?"
-            alert.informativeText = "All formatting in this tab (bold, colors, fonts and so on) will be removed."
-            alert.addButton(withTitle: "Convert")
-            alert.addButton(withTitle: "Cancel")
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            guard askUser("Convert “\(tab.title)” to plain text?",
+                          "All formatting in this tab (bold, colors, fonts and so on) will be removed.",
+                          ["Convert", "Cancel"]) == 0 else { return }
         }
         guard let i = index(of: id) else { return }
         tabs[i].isRich = false
@@ -294,10 +318,18 @@ final class TabStore: ObservableObject {
         guard content.length > 0 else { return false }
         let base = baseFont(of: tab)
         var needs = false
-        content.enumerateAttributes(in: NSRange(location: 0, length: content.length)) { attrs, _, stop in
-            if let font = attrs[.font] as? NSFont,
-               font.fontName != base.fontName || abs(font.pointSize - base.pointSize) > 0.01 {
-                needs = true
+        let fullText = content.string as NSString
+        content.enumerateAttributes(in: NSRange(location: 0, length: content.length)) { attrs, range, stop in
+            if let font = attrs[.font] as? NSFont {
+                let sameSize = abs(font.pointSize - base.pointSize) <= 0.01
+                if font.fontName != base.fontName || !sameSize {
+                    // macOS swaps in other fonts for characters the base font lacks (emoji, other
+                    // alphabets). That's not formatting the user chose, so it doesn't count.
+                    let runText = fullText.substring(with: range)
+                    let isStandIn = sameSize
+                        && !runText.unicodeScalars.allSatisfy { base.coveredCharacterSet.contains($0) }
+                    if !isStandIn { needs = true }
+                }
             }
             if let underline = attrs[.underlineStyle] as? Int, underline != 0 { needs = true }
             if let strike = attrs[.strikethroughStyle] as? Int, strike != 0 { needs = true }
@@ -381,7 +413,7 @@ final class TabStore: ObservableObject {
                 doc.baseFontSize = firstFont?.pointSize ?? fontSize
             } else {
                 guard let loaded = Self.readFile(url) else {
-                    showError("Couldn't open “\(url.lastPathComponent)”.", "The file couldn't be read as text.")
+                    showError("Couldn't open “\(url.lastPathComponent)”.", "It doesn't look like a text file, or it's larger than 50 MB.")
                     continue
                 }
                 doc = TabDocument(
@@ -417,17 +449,13 @@ final class TabStore: ObservableObject {
             return write(id, to: url, asRTF: true)
         }
         if tab.isRich && needsRichText(id) {
-            let alert = NSAlert()
-            alert.messageText = "“\(tab.title)” is a plain-text file, but this tab now has formatting."
-            alert.informativeText = "Save it as a Rich Text (.rtf) file to keep the formatting, "
-                + "or save as plain text and remove it."
-            alert.addButton(withTitle: "Save as RTF…")
-            alert.addButton(withTitle: "Save as Plain Text")
-            alert.addButton(withTitle: "Cancel")
-            switch alert.runModal() {
-            case .alertFirstButtonReturn:
+            switch askUser("“\(tab.title)” is a plain-text file, but this tab now has formatting.",
+                           "Save it as a Rich Text (.rtf) file to keep the formatting, "
+                               + "or save as plain text and remove it.",
+                           ["Save as RTF…", "Save as Plain Text", "Cancel"]) {
+            case 0:
                 return saveAs(id)
-            case .alertSecondButtonReturn:
+            case 1:
                 makePlain(id, confirm: false)
                 return write(id, to: url, asRTF: false)
             default:
@@ -443,34 +471,26 @@ final class TabStore: ObservableObject {
         guard let tab = tab(id) else { return false }
         let wantsRTF = tab.isRich && (needsRichText(id) || tab.isRTFFile)
 
-        let panel = NSSavePanel()
-        panel.canCreateDirectories = true
-        panel.isExtensionHidden = false
         let stem = tab.fileURL?.deletingPathExtension().lastPathComponent ?? tab.title
+        let suggestedName: String
         if wantsRTF {
-            panel.allowedContentTypes = [.rtf]
-            panel.nameFieldStringValue = "\(stem).rtf"
+            suggestedName = "\(stem).rtf"
         } else if let existing = tab.fileURL, !existing.isRTF {
-            panel.nameFieldStringValue = existing.lastPathComponent
+            suggestedName = existing.lastPathComponent
         } else {
-            panel.nameFieldStringValue = "\(stem).txt"
+            suggestedName = "\(stem).txt"
         }
-        if let directory = tab.fileURL?.deletingLastPathComponent() {
-            panel.directoryURL = directory
-        }
-        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        guard let url = chooseSaveLocation(suggestedName, tab.fileURL?.deletingLastPathComponent(), wantsRTF)
+        else { return false }
 
         // The chosen file may already be open in another tab (e.g. two tabs both saved as
         // "Untitled.txt"). Two tabs on one file would overwrite each other, so the other one goes.
         let target = url.standardizedFileURL
         let otherTab = tabs.first { $0.id != id && $0.fileURL?.standardizedFileURL == target }
         if let otherTab, otherTab.isModified {
-            let alert = NSAlert()
-            alert.messageText = "“\(otherTab.title)” is open in another tab with unsaved changes."
-            alert.informativeText = "If you replace it, that tab will close and its unsaved changes will be lost."
-            alert.addButton(withTitle: "Replace")
-            alert.addButton(withTitle: "Cancel")
-            guard alert.runModal() == .alertFirstButtonReturn else { return false }
+            guard askUser("“\(otherTab.title)” is open in another tab with unsaved changes.",
+                          "If you replace it, that tab will close and its unsaved changes will be lost.",
+                          ["Replace", "Cancel"]) == 0 else { return false }
         }
 
         if !url.isRTF && self.tab(id)?.isRich == true && needsRichText(id) {
@@ -524,19 +544,25 @@ final class TabStore: ObservableObject {
         NSPasteboard.general.setString(url.path, forType: .string)
     }
 
+    /// Files bigger than this (50 MB) aren't opened; a notepad isn't the right tool for them.
+    static let maxFileSize = 50_000_000
+
     private static func readFile(_ url: URL) -> LoadedFile? {
         if url.isRTF {
             guard let rtf = readRTF(url) else { return nil }
             return LoadedFile(text: rtf.attributed.string, encodingRaw: String.Encoding.utf8.rawValue)
         }
-        if let text = try? String(contentsOf: url, encoding: .utf8) {
+        guard let data = try? Data(contentsOf: url), data.count <= maxFileSize else { return nil }
+        let isUTF16 = data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF])
+        // Text files don't contain zero bytes (except UTF-16); images, apps etc. do.
+        if !isUTF16 && data.prefix(8000).contains(0) { return nil }
+        if let text = String(data: data, encoding: .utf8) {
             return LoadedFile(text: text, encodingRaw: String.Encoding.utf8.rawValue)
         }
-        var detected = String.Encoding.utf8
-        if let text = try? String(contentsOf: url, usedEncoding: &detected) {
-            return LoadedFile(text: text, encodingRaw: detected.rawValue)
+        if isUTF16, let text = String(data: data, encoding: .utf16) {
+            return LoadedFile(text: text, encodingRaw: String.Encoding.utf16.rawValue)
         }
-        if let text = try? String(contentsOf: url, encoding: .windowsCP1252) {
+        if let text = String(data: data, encoding: .windowsCP1252) {
             return LoadedFile(text: text, encodingRaw: String.Encoding.windowsCP1252.rawValue)
         }
         return nil
@@ -553,18 +579,14 @@ final class TabStore: ObservableObject {
     }
 
     private func showError(_ title: String, _ detail: String) {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = title
-        alert.informativeText = detail
-        alert.runModal()
+        _ = askUser(title, detail, ["OK"])
     }
 
     // MARK: - Session (keeps tabs across quits)
 
     private static var sessionFileURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let directory = base.appendingPathComponent("NotepadsMac", isDirectory: true)
+        let directory = sessionDirectoryOverride ?? base.appendingPathComponent("NotepadsMac", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory.appendingPathComponent("session.json")
     }

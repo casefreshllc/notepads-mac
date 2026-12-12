@@ -8,6 +8,11 @@ let package = Package(
         .executableTarget(
             name: "Notepads",
             path: "Sources/Notepads"
+        ),
+        .testTarget(
+            name: "NotepadsTests",
+            dependencies: ["Notepads"],
+            path: "Tests/NotepadsTests"
         )
     ]
 )

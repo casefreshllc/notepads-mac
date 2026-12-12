@@ -25,7 +25,8 @@ enum QuickMath {
         let d: Int
 
         init?(_ numerator: Int, _ denominator: Int) {
-            guard denominator != 0 else { return nil }
+            // Int.min can't be negated or made positive, so treat it as too big.
+            guard denominator != 0, numerator != Int.min, denominator != Int.min else { return nil }
             let divisor = max(Self.gcd(abs(numerator), abs(denominator)), 1)
             let sign = denominator < 0 ? -1 : 1
             n = sign * numerator / divisor

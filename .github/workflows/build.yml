@@ -18,6 +18,9 @@ jobs:
       - name: Show toolchain
         run: swift --version
 
+      - name: Run tests
+        run: swift test
+
       - name: Set version number
         run: |
           VERSION="1.0.${{ github.run_number }}"

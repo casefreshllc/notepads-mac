@@ -96,7 +96,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func installKeyMonitor() {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self else { return event }
+            // Only for the editor window, not Save/Open dialogs or alerts.
+            guard let self, event.window === self.window else { return event }
             let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
 
             // ⌘1 … ⌘9

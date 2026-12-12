@@ -212,7 +212,15 @@ final class EditorCache {
             textView.usesAdaptiveColorMappingForDarkAppearance = true
             textView.backgroundColor = .white
             if let storage = textView.textStorage, storage.length > 0 {
-                storage.removeAttribute(.foregroundColor, range: NSRange(location: 0, length: storage.length))
+                let full = NSRange(location: 0, length: storage.length)
+                storage.removeAttribute(.foregroundColor, range: full)
+                // Hidden system fonts (names starting with ".") can't be saved in .rtf; swap in the base font.
+                storage.enumerateAttribute(.font, in: full) { value, range, _ in
+                    if let current = value as? NSFont, current.fontName.hasPrefix(".") {
+                        let replacement = NSFontManager.shared.convert(font, toSize: current.pointSize)
+                        storage.addAttribute(.font, value: replacement, range: range)
+                    }
+                }
             }
             textView.typingAttributes = [.font: font]
         } else {
