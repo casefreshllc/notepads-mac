@@ -6,6 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write   # lets the workflow publish releases
+
 jobs:
   build:
     runs-on: macos-15
@@ -15,14 +18,31 @@ jobs:
       - name: Show toolchain
         run: swift --version
 
+      - name: Set version number
+        run: |
+          VERSION="1.0.${{ github.run_number }}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" Resources/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" Resources/Info.plist
+
       - name: Build Notepads.app (Apple silicon + Intel)
         run: bash scripts/package.sh --universal
 
       - name: Zip the app
         run: ditto -c -k --keepParent build/Notepads.app Notepads.zip
 
-      - name: Upload app
+      - name: Upload build
         uses: actions/upload-artifact@v4
         with:
           name: Notepads-mac
           path: Notepads.zip
+
+      - name: Publish release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" Notepads.zip \
+            --title "Notepads $VERSION" \
+            --generate-notes \
+            --latest

@@ -1,17 +1,24 @@
 # Notepads for Mac
 
-A minimal, tabbed plain-text editor for macOS, modeled on Notepads for Windows.
+A minimal, tabbed text editor for macOS, modeled on Notepads for Windows. Plain text by default,
+rich text when you need it, and your tabs are always there when you come back.
 
-## Install
+## Download
 
-1. Unzip this folder anywhere (e.g. your Downloads folder).
-2. If you've never installed Apple's developer tools, open **Terminal** and run
-   `xcode-select --install`, then click **Install** (one-time, ~10 minutes).
-3. In Terminal, type `bash ` (with a space), drag **build.sh** into the window, and press Return.
+**[Download the latest version](https://github.com/casefreshllc/notepads-mac/releases/latest/download/Notepads.zip)**
+(or see all versions on the [Releases page](https://github.com/casefreshllc/notepads-mac/releases)).
 
-The app is built, copied to **/Applications**, and opened. To update after a code change, run build.sh again.
+1. Open the downloaded **Notepads.zip** to unzip it.
+2. Drag **Notepads.app** into your **Applications** folder.
+3. Open it. The first time, macOS will say it can't verify the developer, because the app isn't
+   signed with a paid Apple Developer ID. To allow it:
+   - **macOS 15 (Sequoia) and later:** click **Done**, then open **System Settings → Privacy & Security**,
+     scroll down and click **Open Anyway** next to Notepads.
+   - **macOS 13–14:** right-click (or Control-click) Notepads.app, choose **Open**, then click **Open** again.
 
-Requires macOS 13 (Ventura) or later.
+You only need to do this once. Works on Apple silicon and Intel Macs running macOS 13 (Ventura) or later.
+
+To update, download the latest version again and replace the old app. Your tabs and settings are kept.
 
 ## How tabs are kept
 
@@ -86,6 +93,14 @@ tabs look (no formatting is added). In a **rich** tab, the Fonts panel and Bigge
 selected text. Your default font is remembered between launches.
 
 Drag tabs to reorder them. Right-click a tab for Close Other Tabs, Reveal in Finder and Copy Path.
+
+## Building from source (optional)
+
+You don't need this to use the app. Every change pushed to `main` is built automatically by
+GitHub Actions and published on the [Releases page](https://github.com/casefreshllc/notepads-mac/releases).
+
+To build it yourself instead, run `bash build.sh` on a Mac with Apple's Command Line Tools installed
+(`xcode-select --install`). It builds the app and installs it into /Applications.
 
 ## Code layout
 
